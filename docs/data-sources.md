@@ -38,7 +38,7 @@ The document does not require all classification concepts to become separate dat
 
 An Asset and a Data Source are separate concepts.
 A Data Source may be associated with one or more Assets, and an Asset may be associated with multiple Data Sources.
-Asset ownership and final module placement are not established here.
+The relationship is optional, and Asset management is outside the initial MVP scope unless explicitly introduced as a separate application.
 
 Source metadata and data classification remain independent of incoming record processing.
 Source types, stream types, formats, categories, and types are intended to be extensible and reusable across multiple sources and streams.
@@ -357,3 +357,21 @@ Adding a new source should not require rewriting the Detection Engine if the res
 
 The availability of a source does not guarantee detection of every related threat. Each scenario requires sufficient attributes, appropriate detection rules, and adequate data quality.
 Windows Event Logs, network, cloud, and security software sources are V2/future sources unless separately designated by the project scope.
+
+## 13. Asset Relationship
+
+Asset and DataSource are independent domain entities owned by separate applications.
+
+- The `assets` application owns the `Asset` model.
+- The `sources` application owns the `DataSource` model.
+- An Asset may be associated with multiple DataSources.
+- A DataSource may be associated with multiple Assets.
+- The relationship is optional: an Asset may exist without associated DataSources, and a DataSource may exist without an associated Asset.
+
+The relationship between Asset and DataSource is conceptually Many-to-Many.
+
+The relationship may be implemented through an explicit intermediary model (e.g. `AssetSource`) if additional relationship metadata or lifecycle management is required.
+
+The `sources` application does not own or manage Asset records. It only maintains the association between DataSources and Assets through the defined application boundary.
+
+Asset management is outside the initial MVP scope unless explicitly introduced as a separate application.
