@@ -2,7 +2,7 @@
 
 ## 1. Document Purpose
 
-This document defines the log sources used by LogSentry, supported input formats, required event attributes, and data processing principles.
+This document defines the conceptual structure of data sources and streams used by LogSentry, the supported input formats, required event attributes, and data processing principles.
 
 The main objective is to provide the Detection Engine with sufficient information to identify the suspicious activity defined in `threat-scope.md`.
 
@@ -18,9 +18,37 @@ LogSentry should:
 6. Handle incomplete, malformed, and unknown records.
 7. Allow new sources and formats to be added without rewriting the core system logic.
 
-## 3. Data Sources
+## 3. Conceptual Structure
 
-### 3.1. Initial Release Sources (MVP)
+The following concepts distinguish broad information classifications from the systems and configured streams that provide it:
+
+- **Data Domain** — a broad information area, such as System, Security, Network, or Application.
+- **Data Category** — a more specific group within a domain, such as Authentication, Web Server, or Network Security.
+- **Data Type** — a specific kind of information, such as SSH Authentication Events or HTTP Access Records.
+- **Data Source** — a configured instance of a system, service, application, or integration that provides information to LogSentry.
+- **Data Source Type** — a reusable classification of the kind of system, service, or integration, such as Linux, Nginx, Apache, or Django.
+- **Data Stream** — a specific configured stream provided by a Data Source, such as `/var/log/auth.log` or an Nginx access log.
+- **Data Stream Type** — a reusable classification of a stream's purpose or nature, such as Authentication Events, Access Logs, or Error Logs.
+- **Data Format** — the representation or encoding structure of incoming data, such as Syslog, JSON, Plain Text, or an Nginx/Apache log format.
+- **Asset** — an IT resource being monitored or protected, such as a server, database, web application, or cloud resource.
+
+Classification/catalog concepts describe reusable meanings and kinds of data.
+Configured Data Sources and Data Streams describe actual instances and their operational configuration.
+The document does not require all classification concepts to become separate database tables; the final implementation may choose an appropriate representation.
+
+An Asset and a Data Source are separate concepts.
+A Data Source may be associated with one or more Assets, and an Asset may be associated with multiple Data Sources.
+Asset ownership and final module placement are not established here.
+
+Source metadata and data classification remain independent of incoming record processing.
+Source types, stream types, formats, categories, and types are intended to be extensible and reusable across multiple sources and streams.
+
+The `sources` application manages source and stream metadata, configuration, classifications, formats, and source-asset associations where applicable.
+It does not receive, parse, normalize, store, or analyze incoming records.
+
+## 4. Data Sources and Streams
+
+### 4.1. Initial Release Sources (MVP)
 
 The initial release should focus on three main source categories.
 
@@ -102,7 +130,7 @@ Purpose:
 
 Note: standard Django technical logs do not necessarily contain all user actions. Separate Security Audit Logging may be required.
 
-### 3.2. Future Data Sources
+### 4.2. Future Data Sources
 
 The following sources may be added after the initial release:
 
@@ -113,11 +141,11 @@ The following sources may be added after the initial release:
 
 These sources are not mandatory for the initial release.
 
-## 4. Data Ingestion Methods
+## 5. Data Ingestion Methods
 
 LogSentry should support multiple ingestion methods.
 
-### 4.1. File Upload
+### 5.1. File Upload
 
 Uploading log files through the user interface.
 
@@ -130,7 +158,7 @@ Intended for:
 
 In the MVP, file upload is performed by a user through the Web Dashboard.
 
-### 4.2. REST API Ingestion
+### 5.2. REST API Ingestion
 
 This section describes API submission of log data by external systems.
 
@@ -144,7 +172,7 @@ Intended for:
 This ingestion capability is V2/future development.
 In the MVP, the REST API is used for LogSentry management and retrieval of system data.
 
-### 4.3. Automated Collection
+### 5.3. Automated Collection
 
 Automated collection from local or remote sources.
 
@@ -159,7 +187,7 @@ Possible approaches:
 
 Automated collection is a future capability and is not part of the MVP.
 
-## 5. Supported Formats
+## 6. Supported Formats
 
 The initial release should consider the following formats:
 
@@ -175,7 +203,7 @@ Windows Event Logs and other specialized formats may be added later.
 
 Supporting a format does not necessarily mean automatically recognizing every variation of that format. Separate parsers may be required for different record types.
 
-## 6. Unified Event Structure
+## 7. Unified Event Structure
 
 Regardless of its original source, a processed event should follow a common structure.
 
@@ -184,7 +212,7 @@ Proposed core attributes:
 | Attribute           | Purpose                                |
 | ------------------- | -------------------------------------- |
 | event_id            | Unique event identifier                |
-| source_id           | Reference to the source                |
+| source_id           | Reference to the source instance       |
 | timestamp           | Event occurrence time                  |
 | ingestion_timestamp | Time received by LogSentry             |
 | event_type          | Event category                         |
@@ -202,9 +230,9 @@ This is a preliminary data structure, not a finalized database model.
 
 Not every source will provide every attribute. Missing values must remain unknown rather than being populated with fabricated information.
 
-## 7. Data Requirements for Threat Detection
+## 8. Data Requirements for Threat Detection
 
-### 7.1. Account Compromise
+### 8.1. Account Compromise
 
 Required or desirable data:
 
@@ -216,7 +244,7 @@ Required or desirable data:
 - account and privilege changes;
 - important user actions after authentication.
 
-### 7.2. Authentication Attacks
+### 8.2. Authentication Attacks
 
 Required data:
 
@@ -227,7 +255,7 @@ Required data:
 - authentication type;
 - failure reason, when available.
 
-### 7.3. Web Application Attacks
+### 8.3. Web Application Attacks
 
 Required data:
 
@@ -247,7 +275,7 @@ URLs, parameters, and headers may contain confidential information. Before a Raw
 
 The database must store the cleaned original record rather than the unprocessed version.
 
-### 7.4. Privilege Abuse
+### 8.4. Privilege Abuse
 
 Required data:
 
@@ -258,7 +286,7 @@ Required data:
 - previous and new permissions, when available;
 - operation result.
 
-### 7.5. Suspicious System Activity
+### 8.5. Suspicious System Activity
 
 Required data:
 
@@ -269,7 +297,7 @@ Required data:
 - result;
 - configuration change information, when available.
 
-## 8. Data Processing and Storage
+## 9. Data Processing and Storage
 
 When logs are ingested, LogSentry should:
 
@@ -291,7 +319,7 @@ The system should recognize repeated uploads of an identical file, detect duplic
 prevent repeated creation of events and alerts, and retain ingestion history, results, and errors.
 The precise duplicate and idempotency semantics will be defined during implementation.
 
-## 9. Data Quality and Limitations
+## 10. Data Quality and Limitations
 
 The system must account for:
 
@@ -306,13 +334,13 @@ The system must account for:
 
 Missing data must not automatically be interpreted as an absence of suspicious activity.
 
-## 10. Extensibility Requirement
+## 11. Extensibility Requirement
 
 The architecture should allow new sources and formats to be added through separate ingestion mechanisms and parsers.
 
 Adding a new source should not require rewriting the Detection Engine if the resulting events can be converted into the established unified structure.
 
-## 11. Relationship to Threat Scope
+## 12. Relationship to Threat Scope
 
 | Detection Area             | Main Sources                           |
 | -------------------------- | -------------------------------------- |
