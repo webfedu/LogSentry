@@ -230,6 +230,9 @@ Initial lifecycle capabilities:
 - View associated assets.
 - View source and stream classifications.
 
+Archiving a Data Source automatically archives all of its associated Data Streams.
+Data Streams that are already archived remain unchanged.
+
 The application should distinguish between disabling a source and deleting it.
 
 Deleting source metadata must not automatically delete previously collected raw records, normalized events, alerts, or incidents.

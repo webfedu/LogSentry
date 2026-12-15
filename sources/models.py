@@ -1,4 +1,5 @@
-from django.db import models
+from django.db import models, transaction
+from django.utils import timezone
 
 
 # Reusable classification for configured data sources.
@@ -33,6 +34,44 @@ class DataSource(models.Model):
     )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    def save(self, *args, **kwargs):
+        update_fields = kwargs.get("update_fields")
+
+        if update_fields is None:
+            status_will_be_saved = True
+        else:
+            update_fields = set(update_fields)
+            status_will_be_saved = "status" in update_fields
+
+            if update_fields:
+                update_fields.add("updated_at")
+                kwargs["update_fields"] = update_fields
+
+        with transaction.atomic():
+            previous_status = None
+
+            if self.pk:
+                previous_status = (
+                    DataSource.objects
+                    .filter(pk=self.pk)
+                    .values_list("status", flat=True)
+                    .first()
+                )
+
+            super().save(*args, **kwargs)
+
+            if (
+                    status_will_be_saved
+                    and self.status == self.Status.ARCHIVED
+                    and previous_status != self.Status.ARCHIVED
+                ):
+                self.streams.exclude(
+                    status=DataStream.Status.ARCHIVED
+                ).update(
+                    status=DataStream.Status.ARCHIVED,
+                    updated_at=timezone.now(),
+                )
 
     def __str__(self):
         return self.name
