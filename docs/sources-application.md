@@ -1,13 +1,13 @@
 # LogSentry — Sources Application
 
-**Version:** 1.0  
-**Status:** Initial Application Design
+**Version:** 1.3  
+**Status:** Architecture approved for MVP
 
 ## 1. Purpose
 
 The `sources` application is responsible for managing the data sources from which LogSentry receives information and the data streams provided by those sources.
 
-It maintains source metadata, classifications, configurations, supported data formats, and relationships with monitored assets.
+It maintains source metadata, classifications, configurations, supported data formats, priorities, and relationships with monitored assets.
 
 The application provides a centralized registry of configured data sources and their streams.
 
@@ -23,10 +23,13 @@ The `sources` application is responsible for:
 - Registering and managing data streams belonging to sources.
 - Classifying data streams by type.
 - Maintaining information about supported data formats.
+- Managing DataSource and DataStream priorities.
+- Determining the effective priority of each DataStream.
+- Providing source, stream, and effective-priority information to other LogSentry components.
 - Associating data sources with monitored assets.
-- Enabling, disabling, updating, and removing source and stream configurations.
-- Providing source and stream information to other LogSentry components.
-- Maintaining source and stream operational metadata where required.
+- Enabling, disabling, archiving, and updating source and stream configurations.
+
+Other applications consume source and stream metadata. They do not define or independently maintain source and stream priorities.
 
 ## 3. Out of Scope
 
@@ -38,8 +41,8 @@ The following responsibilities belong to other LogSentry components:
 - Collecting data through external Agents.
 - Validating individual incoming records.
 - Parsing and normalizing records.
-- Removing sensitive information from incoming records.
-- Detecting duplicate records.
+- Removing sensitive information from uploaded files or incoming records.
+- Detecting duplicate files or records.
 - Storing raw records and normalized events.
 - Running detection rules.
 - Correlating events and alerts.
@@ -47,7 +50,7 @@ The following responsibilities belong to other LogSentry components:
 - Managing security incidents.
 - Sending notifications.
 
-The `sources` application may provide metadata required by these components, but it does not implement their processing logic.
+The `sources` application may provide metadata required by these components, but it does not implement their ingestion or processing logic.
 
 ## 4. Domain Concepts
 
@@ -70,6 +73,19 @@ A Data Source represents a logical information producer or integration, not nece
 One Asset may have multiple Data Sources.
 
 One Data Source may provide information associated with multiple Assets.
+
+#### Priority
+
+Each DataSource has a required priority.
+
+Allowed values:
+- `NORMAL`
+- `HIGH`
+- `CRITICAL`
+
+The priority represents the operational importance assigned to the data source. It is used by other components when deciding which uploads, processing tasks, and storage movement tasks receive priority.
+
+The `sources` application owns this value.
 
 ### 4.2. Data Source Type
 
@@ -101,6 +117,25 @@ Examples:
 A Data Source may provide multiple Data Streams.
 
 A Data Stream contains configuration and identification information about the stream. It does not represent the actual incoming records.
+
+#### Priority
+
+A DataStream may define its own priority.
+
+The DataStream priority is optional.
+
+Priority resolution:
+- If a DataStream priority is explicitly set, its own value is the effective priority.
+- If a DataStream priority is not set, it inherits the priority of its parent DataSource.
+
+The effective priority is determined by the `sources` application and provided to other components.
+
+Allowed values when explicitly set:
+- `NORMAL`
+- `HIGH`
+- `CRITICAL`
+
+Changing the DataSource priority affects streams that inherit their priority. It does not override an explicitly configured DataStream priority.
 
 ### 4.4. Data Stream Type
 
@@ -211,6 +246,8 @@ The initial conceptual structure is:
 - One Data Format may be used by multiple Data Streams.
 - One Data Source may be associated with multiple Assets.
 - One Asset may be associated with multiple Data Sources.
+- Each DataSource has one required priority.
+- Each DataStream may have an optional priority override; otherwise, it inherits its parent DataSource priority.
 
 Data Domain, Data Category, and Data Type provide an additional classification dimension. Their exact relationships with streams and events will be defined separately.
 
@@ -218,60 +255,87 @@ These relationships describe domain concepts, not a finalized database schema.
 
 ## 7. Data Source and Data Stream Lifecycle
 
-The application should support the management lifecycle of sources and streams.
+The application supports the management lifecycle of sources and streams.
+
+Both `DataSource.status` and `DataStream.status` use the following exact values:
+
+| Status | Meaning |
+|---|---|
+| `ACTIVE` | The source or stream is enabled and may be used for new imports, subject to the other admission rules. |
+| `DISABLED` | The source or stream is administratively disabled; new imports are not accepted. Existing imports and stored files are retained. |
+| `ARCHIVED` | The source or stream is retired from active use; new imports are not accepted. Existing files are handled by the imports application's archival and evidence-movement rules. |
+
+The default status for a newly created DataSource or DataStream is `ACTIVE`.
 
 Initial lifecycle capabilities:
 
 - Create a source or stream.
 - View source and stream details.
 - Update metadata and configuration.
+- Set and update DataSource priority.
+- Set, update, or clear a DataStream priority override.
+- View the effective DataStream priority.
 - Enable or disable a source or stream.
-- Remove a source or stream when permitted.
+- Archive a source or stream.
 - View associated assets.
 - View source and stream classifications.
 
-Archiving a Data Source automatically archives all of its associated Data Streams.
-Data Streams that are already archived remain unchanged.
+Archiving a DataSource automatically archives all of its associated DataStreams. DataStreams that are already archived remain unchanged.
 
-The application should distinguish between disabling a source and deleting it.
+Disabling a DataSource does not automatically archive or disable its DataStreams and does not change their individual statuses. However, a `DISABLED` DataSource makes all of its child DataStreams unavailable for new imports, regardless of each stream's own status.
 
-Deleting source metadata must not automatically delete previously collected raw records, normalized events, alerts, or incidents.
+When the DataSource returns to `ACTIVE`, only child DataStreams whose own status is `ACTIVE` become available for new imports. Child DataStreams with status `DISABLED` or `ARCHIVED` remain unavailable.
 
-Historical data retention and deletion are handled by the corresponding storage and retention components.
+Disabling an individual DataStream makes only that stream unavailable for new imports; it does not affect its parent DataSource or sibling streams.
 
-The exact deletion policy and referential behavior will be defined during database design.
+The application distinguishes between disabling, archiving, and deleting source metadata.
+
+Source or stream metadata referenced by imports or historical data must not be physically deleted while doing so would violate referential integrity. Historical data retention and deletion are handled by the corresponding storage and retention components.
 
 ## 8. Interaction with Other Components
 
-### 8.1. Data Ingestion
+### 8.1. Imports
+
+The `imports` application uses both DataSource and DataStream status to determine whether an upload may be accepted. A `DISABLED` or `ARCHIVED` DataSource blocks uploads through all of its DataStreams without changing their individual statuses. After reactivation of the DataSource, only DataStreams with status `ACTIVE` are available.
+
+It obtains the effective priority from the associated DataStream.
+
+The `imports` application uses that priority for:
+- upload admission under Hot Storage capacity thresholds;
+- processing queue ordering;
+- storage movement queue ordering.
+
+The `imports` application does not define or store source and stream priorities.
+
+### 8.2. Data Ingestion
 
 Data Ingestion uses source and stream configuration to identify the origin and context of incoming data.
 
 Data Ingestion is responsible for receiving the actual data.
 
-### 8.2. Event Processing
+### 8.3. Event Processing
 
 Event Processing uses source and stream metadata to determine the context of incoming records and select appropriate processing mechanisms.
 
 Parsing and normalization remain outside `sources`.
 
-### 8.3. Data Storage
+### 8.4. Data Storage
 
 Data Storage maintains raw records, normalized events, and their relationships to source and stream identifiers where required.
 
 The `sources` application does not store incoming record contents.
 
-### 8.4. Detection Engine
+### 8.5. Detection Engine
 
 Detection Engine analyzes normalized events.
 
 It may use source, stream, and asset metadata as contextual information when evaluating suspicious activity.
 
-### 8.5. Web Dashboard
+### 8.6. Web Dashboard
 
 The Web Dashboard provides the user interface for managing sources and streams.
 
-It allows authorized users to register, configure, inspect, enable, disable, and remove source configurations.
+It allows authorized users to register, configure, inspect, enable, disable, archive, and manage priorities for source configurations.
 
 ## 9. Architectural Principles
 
@@ -283,6 +347,9 @@ The `sources` application follows these principles:
 - Independence of data formats from source types.
 - Support for multiple streams per source.
 - Support for multiple sources associated with one Asset.
+- Centralized ownership of DataSource and DataStream priorities.
+- Explicit DataStream priority overrides with inheritance from DataSource when unset.
+- Other applications consume effective priorities rather than duplicating priority rules.
 - No direct responsibility for event processing or security analysis.
 - No automatic modification or control of monitored external systems.
 - Avoidance of unnecessary dependencies on other applications.
@@ -298,7 +365,7 @@ The initial implementation should support the source types required by the MVP:
 
 The initial ingestion method is manual File Upload through the Web Dashboard.
 
-The application should provide the metadata and configuration needed to associate uploaded data with the appropriate source and stream.
+The application provides the metadata, status, format, and effective-priority information needed to associate uploaded data with the appropriate source and stream.
 
 REST API ingestion and Agent-based collection are future capabilities.
 
@@ -306,7 +373,7 @@ The classification structure should allow additional source and stream types to 
 
 ## 11. Implementation Notes
 
-This document defines the application responsibility and domain concepts.
+This document defines application responsibility and domain concepts.
 
 It does not prescribe:
 - the final Django model structure;
@@ -317,6 +384,11 @@ It does not prescribe:
 - file storage mechanisms;
 - API endpoint design.
 
-These details will be defined during the database and application design stages.
-
 The implementation should preserve the separation of responsibilities described in this document.
+
+The priority fields should be implemented in the `sources` application:
+- DataSource priority is required.
+- DataStream priority is optional.
+- Effective DataStream priority is its own value when set, otherwise its parent DataSource priority.
+
+The exact database representation and validation details will be defined during application implementation.
