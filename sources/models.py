@@ -12,6 +12,10 @@ class DataSourceType(models.Model):
     def __str__(self):
         return self.name
 
+class Priority(models.TextChoices):
+    NORMAL = "NORMAL", "Normal"
+    HIGH = "HIGH", "High"
+    CRITICAL = "CRITICAL", "Critical"
 
 # A configured source can provide multiple data streams.
 class DataSource(models.Model):
@@ -25,6 +29,11 @@ class DataSource(models.Model):
         DataSourceType,
         on_delete=models.PROTECT,
         related_name="sources",
+    )
+    priority = models.CharField(
+        max_length=10,
+        choices=Priority.choices,
+        default=Priority.NORMAL,
     )
     description = models.TextField(blank=True)
     status = models.CharField(
@@ -112,6 +121,13 @@ class DataStream(models.Model):
         related_name="streams",
     )
     name = models.CharField(max_length=150)
+    priority = models.CharField(
+        max_length=10,
+        choices=Priority.choices,
+        default=None,
+        null=True,
+        blank=True,
+    )
     stream_type = models.ForeignKey(
         DataStreamType,
         on_delete=models.PROTECT,
@@ -130,6 +146,13 @@ class DataStream(models.Model):
     )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    @property
+    def effective_priority(self):
+        if self.priority is not None:
+            return self.priority
+
+        return self.source.priority
 
     def __str__(self):
         return f"{self.source.name} — {self.name}"
